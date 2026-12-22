@@ -12,12 +12,13 @@ except ImportError:
 
 class TestConfigUtils(unittest.TestCase):
     def setUp(self):
-        # Reset the global cached config before each test to ensure test isolation
+        # Save the original global cached config before each test to ensure test isolation and preserve cache
+        self._original_cache = config_utils._cached_config
         config_utils._cached_config = None
 
     def tearDown(self):
-        # Reset the global cached config after each test to prevent leaking mocks to other test classes
-        config_utils._cached_config = None
+        # Restore the original global cached config after each test to prevent leaking mocks and preserve the cache for other test classes
+        config_utils._cached_config = self._original_cache
 
     @patch('subprocess.run')
     def test_get_docker_compose_config_success(self, mock_run):
@@ -90,6 +91,24 @@ class TestConfigUtils(unittest.TestCase):
             get_docker_compose_config()
 
         self.assertIn("The 'docker' command was not found", str(context.exception))
+
+class TestCachePreservation(unittest.TestCase):
+    def test_warm_cache_survives_another_test_case(self):
+        previous = config_utils._cached_config
+        warmed = {"services": {"traefik": {"image": "traefik:v3.6"}}}
+        try:
+            config_utils._cached_config = warmed
+            case = TestConfigUtils('test_get_docker_compose_config_success')
+            result = case.run()
+            self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
+            with patch('subprocess.run') as mock_run:
+                mock_run.return_value.stdout = '{}'
+                config = get_docker_compose_config()
+                mock_run.assert_not_called()
+                self.assertIs(config, warmed)
+        finally:
+            config_utils._cached_config = previous
+
 
 if __name__ == '__main__':
     unittest.main()
