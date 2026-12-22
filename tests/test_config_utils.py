@@ -92,5 +92,23 @@ class TestConfigUtils(unittest.TestCase):
 
         self.assertIn("The 'docker' command was not found", str(context.exception))
 
+class TestCachePreservation(unittest.TestCase):
+    def test_warm_cache_survives_another_test_case(self):
+        previous = config_utils._cached_config
+        warmed = {"services": {"traefik": {"image": "traefik:v3.6"}}}
+        try:
+            config_utils._cached_config = warmed
+            case = TestConfigUtils('test_get_docker_compose_config_success')
+            result = case.run()
+            self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
+            with patch('subprocess.run') as mock_run:
+                mock_run.return_value.stdout = '{}'
+                config = get_docker_compose_config()
+                mock_run.assert_not_called()
+                self.assertIs(config, warmed)
+        finally:
+            config_utils._cached_config = previous
+
+
 if __name__ == '__main__':
     unittest.main()
